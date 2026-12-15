@@ -451,6 +451,7 @@ export type StepRunnerFlowPhase =
   | 'speaking'
   | 'countdown'
   | 'paused_blocked'
+  | 'audio_error'
   | 'help_paused'
   | 'ready_final';
 
@@ -472,6 +473,8 @@ interface TaskStepCardProps {
   showSimpleHint: boolean;
   countdownSeconds?: number;
   flowPhase?: StepRunnerFlowPhase;
+  isAutoplayBlocked?: boolean;
+  audioErrorMessage?: string | null;
   onCompleteStep: () => void;
   onNeedHelp: () => void;
   onRepeatAudio: () => void;
@@ -489,6 +492,7 @@ export const TaskStepCard: React.FC<TaskStepCardProps> = ({
   showSimpleHint,
   countdownSeconds = 10,
   flowPhase = 'countdown',
+  audioErrorMessage = null,
   onCompleteStep,
   onNeedHelp,
   onRepeatAudio,
@@ -501,7 +505,10 @@ export const TaskStepCard: React.FC<TaskStepCardProps> = ({
   const safeCountdown = Math.max(0, Math.min(10, countdownSeconds));
   const progressPercent = Math.round((safeCountdown / 10) * 100);
   const isFinalCtaDisabled =
-    isSubmitting || flowPhase === 'speaking' || flowPhase === 'paused_blocked';
+    isSubmitting ||
+    flowPhase === 'speaking' ||
+    flowPhase === 'paused_blocked' ||
+    flowPhase === 'audio_error';
 
   return (
     <div className="space-y-4">
@@ -566,6 +573,34 @@ export const TaskStepCard: React.FC<TaskStepCardProps> = ({
                     type="button"
                     onClick={onContinueWithoutAudio}
                     className="min-h-[42px] px-3.5 py-2 rounded-[16px] bg-white hover:bg-[#EAF3FF] border border-[#3978F6]/25 text-[#3978F6] font-kids font-bold text-xs cursor-pointer"
+                  >
+                    Mình đã tự đọc hướng dẫn
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {flowPhase === 'audio_error' && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 text-center sm:text-left bg-[#FFF5D6] border border-amber-300/80 rounded-[16px] p-2.5">
+              <span className="text-xs sm:text-sm font-kids font-bold text-[#7A4F00]">
+                {audioErrorMessage ||
+                  'Ôi, giọng đọc của mình đang bận một chút. Bạn thử lại hoặc tự đọc hướng dẫn nhé!'}
+              </span>
+              <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onRepeatAudio}
+                  className="min-h-[42px] px-4 py-2 rounded-[16px] bg-amber-600 hover:bg-amber-700 text-white font-kids font-extrabold text-xs sm:text-sm inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>Thử lại âm thanh</span>
+                </button>
+                {onContinueWithoutAudio && (
+                  <button
+                    type="button"
+                    onClick={onContinueWithoutAudio}
+                    className="min-h-[42px] px-3.5 py-2 rounded-[16px] bg-white hover:bg-[#FFF0C9] border border-amber-400 text-[#7A4F00] font-kids font-bold text-xs cursor-pointer"
                   >
                     Mình đã tự đọc hướng dẫn
                   </button>

@@ -14,6 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci && npm run lint && npm run test:migration && npm run build
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY || vars.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN || 'ai-buddy-913c2.firebaseapp.com' }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID || 'ai-buddy-913c2' }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET || 'ai-buddy-913c2.firebasestorage.app' }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID || '489153844318' }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID || vars.VITE_FIREBASE_APP_ID || '1:489153844318:web:68efc8b78e0d5ea3aa90cf' }}
+          VITE_FIREBASE_APPCHECK_PROVIDER: ${{ secrets.VITE_FIREBASE_APPCHECK_PROVIDER || vars.VITE_FIREBASE_APPCHECK_PROVIDER || 'recaptcha-enterprise' }}
+          VITE_FIREBASE_APPCHECK_SITE_KEY: ${{ secrets.VITE_FIREBASE_APPCHECK_SITE_KEY || vars.VITE_FIREBASE_APPCHECK_SITE_KEY }}
       - uses: FirebaseExtended/action-hosting-deploy@v0
         with:
           repoToken: ${{ secrets.GITHUB_TOKEN }}

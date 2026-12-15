@@ -41,6 +41,11 @@ import {
 } from '../services/pointsPolicy';
 import { voiceService, VoicePlaybackState, VoiceRuntimeCapabilities } from '../services/voiceService';
 import { podcastPlaybackController } from '../services/podcastPlaybackController';
+import {
+  ensureFirebaseAiLogicInitialized,
+  synthesizePodcastEpisodeViaFirebaseAi,
+  classifyTtsError,
+} from '../services/firebaseAiTtsService';
 import { setGlobalCharacterVariant, getDefaultStorySceneCues } from '../components/BuddyIllustrations';
 import { resolveCompanionIntent } from '../services/intentRouter';
 import { normalizeBuddyCompanionText } from '../services/buddyCompanionLanguage';
@@ -336,29 +341,31 @@ export const BuddyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
     });
 
-    fetch('/api/health')
-      .then((res) => {
+    void (async () => {
+      const fbInit = await ensureFirebaseAiLogicInitialized();
+      const hasFirebaseAi = Boolean(fbInit.ai || fbInit.status.firebaseConfigPresent);
+
+      try {
+        const res = await fetch('/api/health');
         const ct = res.headers.get('content-type') || '';
         if (!ct.includes('application/json')) {
           throw new Error('NO_JSON_HEALTH');
         }
-        return res.json();
-      })
-      .then((health) => {
-        if (mounted && health) {
-          const hasGemini = Boolean(health.geminiConfigured);
+        const health = await res.json();
+        if (mounted) {
+          const hasGemini = Boolean(health?.geminiConfigured || hasFirebaseAi);
           setGeminiConfigured(hasGemini);
           voiceService.setGeminiTtsAvailable(hasGemini);
           setHealthChecked(true);
         }
-      })
-      .catch(() => {
+      } catch {
         if (mounted) {
-          setGeminiConfigured(false);
-          voiceService.setGeminiTtsAvailable(false);
+          setGeminiConfigured(hasFirebaseAi);
+          voiceService.setGeminiTtsAvailable(hasFirebaseAi);
           setHealthChecked(true);
         }
-      });
+      }
+    })();
 
     const unsubVoice = voiceService.subscribe((st, caps) => {
       if (mounted) {
@@ -1775,79 +1782,54 @@ export const BuddyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           };
         });
 
-        const res = await fetch('/api/podcast/synthesize-episode', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            storyId: targetStory.id,
-            title: targetStory.title,
-            paragraphs: targetStory.paragraphs,
-            moralLesson: targetStory.moralLesson,
-            gender: data.voicePreference.gender,
-            femaleVoiceId: data.voicePreference.femaleVoiceId || 'Leda',
-            baseSpeed: 1,
-            contentVersion: nextContentVersion,
-            sceneCues: sceneCuesPayload,
-          }),
+        const synthesized = await synthesizePodcastEpisodeViaFirebaseAi({
+          storyId: targetStory.id,
+          sessionId: `parent-synth-${targetStory.id}-${Date.now()}`,
+          title: targetStory.title,
+          paragraphs: targetStory.paragraphs,
+          moralLesson: targetStory.moralLesson,
+          gender: data.voicePreference.gender,
+          femaleVoiceId: data.voicePreference.femaleVoiceId || 'Leda',
+          contentVersion: nextContentVersion,
+          sceneImages: sceneCuesPayload,
         });
 
-        const contentType = res.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-          throw new Error('STATIC_HOSTING_NO_API_BACKEND');
+        try {
+          URL.revokeObjectURL(synthesized.audioObjectUrl);
+        } catch {
+          // Ignore revoke error
         }
 
-        const payload = await res.json();
-        if (
-          res.ok &&
-          payload.audioStatus === 'ready' &&
-          (payload.audioBase64 || payload.audioUrl)
-        ) {
-          // Part IV.4: Never persist audio blobs or session audio URLs in localStorage
-          const updatedStory: Story = {
-            ...targetStory,
-            contentVersion: nextContentVersion,
-            audioStatus: 'ready',
-            audioAssetId: undefined,
-            audioUrl: undefined,
-            actualDurationSeconds: payload.actualDurationSeconds,
-            durationMinutes: Math.max(1, Math.round((payload.actualDurationSeconds || 180) / 60)),
-            voiceId: payload.voiceId,
-            voiceGender: payload.voiceGender,
-            voiceVersion: payload.voiceVersion,
-            baseSpeed: 1,
-            sceneTimeline: payload.sceneTimeline,
-          };
+        // Part IV.4: Never persist audio blobs or session audio URLs in localStorage
+        const updatedStory: Story = {
+          ...targetStory,
+          contentVersion: nextContentVersion,
+          audioStatus: 'ready',
+          audioAssetId: undefined,
+          audioUrl: undefined,
+          actualDurationSeconds: synthesized.actualDurationSeconds,
+          durationMinutes: Math.max(1, Math.round((synthesized.actualDurationSeconds || 180) / 60)),
+          voiceId: synthesized.voiceId,
+          voiceGender: synthesized.voiceGender,
+          voiceVersion: synthesized.voiceVersion,
+          baseSpeed: 1,
+          sceneTimeline: synthesized.sceneTimeline,
+        };
 
-          const finalStories = data.stories.map((s) =>
-            s.id === storyId ? updatedStory : s
-          );
-          await persist({
-            ...data,
-            stories: finalStories,
-          });
-          return {
-            ok: true,
-            audioStatus: 'ready',
-            actualDurationSeconds: payload.actualDurationSeconds,
-          };
-        } else {
-          const failedStories = data.stories.map((s) =>
-            s.id === storyId ? { ...s, audioStatus: 'failed' as const } : s
-          );
-          await persist({
-            ...data,
-            stories: failedStories,
-          });
-          return {
-            ok: false,
-            audioStatus: 'failed',
-            error:
-              payload.reason ||
-              payload.message ||
-              'Ôi, mình chưa kể được truyện lúc này. Bạn thử lại cùng mình nhé!',
-          };
-        }
-      } catch {
+        const finalStories = data.stories.map((s) =>
+          s.id === storyId ? updatedStory : s
+        );
+        await persist({
+          ...data,
+          stories: finalStories,
+        });
+        return {
+          ok: true,
+          audioStatus: 'ready',
+          actualDurationSeconds: synthesized.actualDurationSeconds,
+        };
+      } catch (err) {
+        const classified = classifyTtsError(err);
         const failedStories = data.stories.map((s) =>
           s.id === storyId ? { ...s, audioStatus: 'failed' as const } : s
         );
@@ -1858,7 +1840,7 @@ export const BuddyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           ok: false,
           audioStatus: 'failed',
-          error: 'Không thể kết nối máy chủ tạo âm thanh tập truyện.',
+          error: classified.userFriendlyMessage,
         };
       }
     },

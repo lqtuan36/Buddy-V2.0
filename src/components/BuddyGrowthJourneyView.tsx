@@ -1139,6 +1139,22 @@ export const BuddyGrowthJourneyView: React.FC = () => {
                         {renderConciseStoryText(activeExperience.promptOrStory)}
                       </div>
                     </div>
+
+                    {voiceState.status === 'error' && voiceState.lastErrorMessage && (
+                      <div className="rounded-[16px] bg-[#FFF5D6] border border-amber-300/80 px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs font-kids font-bold text-[#7A4F00]">
+                        <span>{voiceState.lastErrorMessage}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSpeakExperience(popupTopic, activeExperience)
+                          }
+                          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-[14px] bg-white hover:bg-[#FFF0C9] border border-amber-400 text-[#7A4F00] font-kids font-extrabold text-xs cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Thử lại</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* ==========================================================

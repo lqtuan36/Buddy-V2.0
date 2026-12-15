@@ -57,6 +57,8 @@ export const BuddyTaskStepRunner: React.FC<{
 
   const [countdownSeconds, setCountdownSeconds] = useState<number>(PRACTICE_COUNTDOWN_SECONDS);
   const [flowPhase, setFlowPhase] = useState<StepRunnerFlowPhase>('speaking');
+  const [isAutoplayBlocked, setIsAutoplayBlocked] = useState<boolean>(true);
+  const [audioErrorMessage, setAudioErrorMessage] = useState<string | null>(null);
 
   const [completionResult, setCompletionResult] = useState<{
     done: boolean;
@@ -212,6 +214,8 @@ export const BuddyTaskStepRunner: React.FC<{
 
       setCountdownSeconds(PRACTICE_COUNTDOWN_SECONDS);
       setFlowPhase('speaking');
+      setAudioErrorMessage(null);
+      setIsAutoplayBlocked(true);
 
       const executeSpeak = async () => {
         if (flowTokenRef.current !== myToken) return;
@@ -223,10 +227,20 @@ export const BuddyTaskStepRunner: React.FC<{
           return;
         }
 
-        // If browser blocked autoplay or audio failed (and user hasn't muted intentionally),
-        // show the "Nghe Buddy nói" prompt without auto-completing or auto-advancing the step
-        if (res.autoplayBlocked || (!res.ok && !pref.muted)) {
+        // Distinguish browser autoplay NotAllowedError ("Nghe Buddy nói") from Firebase/Gemini TTS error ("audio_error")
+        if (res.autoplayBlocked) {
+          setIsAutoplayBlocked(true);
+          setAudioErrorMessage(null);
           setFlowPhase('paused_blocked');
+          return;
+        }
+
+        if (!res.ok && !pref.muted) {
+          setIsAutoplayBlocked(false);
+          setAudioErrorMessage(
+            res.error || 'Ôi, giọng đọc của mình đang bận một chút. Bạn thử lại hoặc tự đọc hướng dẫn nhé!'
+          );
+          setFlowPhase('audio_error');
           return;
         }
 
@@ -372,7 +386,8 @@ export const BuddyTaskStepRunner: React.FC<{
       completionResult?.done ||
       currentStepIndex < steps.length - 1 ||
       flowPhase === 'speaking' ||
-      flowPhase === 'paused_blocked'
+      flowPhase === 'paused_blocked' ||
+      flowPhase === 'audio_error'
     ) {
       return;
     }
@@ -481,6 +496,8 @@ export const BuddyTaskStepRunner: React.FC<{
         showSimpleHint={showSimpleHint}
         countdownSeconds={countdownSeconds}
         flowPhase={flowPhase}
+        isAutoplayBlocked={isAutoplayBlocked}
+        audioErrorMessage={audioErrorMessage}
         onCompleteStep={handleCompleteFinalTask}
         onNeedHelp={handleNeedHelp}
         onRepeatAudio={handleListenCurrentStep}

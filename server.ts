@@ -2595,21 +2595,19 @@ async function synthesizeVietnameseTtsSegment(
 }> {
   let inlineData: { data?: string; mimeType?: string } | undefined;
   let lastError: unknown = null;
-  let selectedModelName = 'gemini-3.8-flash-lite-tts';
+  let selectedModelName = 'gemini-3.8-flash-tts';
 
-  // For storytelling/podcast mode, prioritize gemini-3.8-flash-tts (richer prosody & emotional continuity),
-  // then fall back to gemini-3.8-flash-lite-tts. For short companion/celebration cues, prioritize lite-tts for low latency.
-  const ttsModelsToTry =
-    styleMode === 'storytelling'
-      ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts']
-      : ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'];
+  // Primary model: gemini-3.8-flash-tts, fallback model: gemini-3.8-flash-lite-tts
+  const ttsModelsToTry = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'];
 
   if (ai) {
-    for (const modelName of ttsModelsToTry) {
+    for (let idx = 0; idx < ttsModelsToTry.length; idx++) {
+      const modelName = ttsModelsToTry[idx];
       if (isModelInQuotaCooldown(modelName)) {
         continue;
       }
-      // Bounded retry (max 2 attempts per model for transient 5xx/network hiccups; never retry 429 on same model)
+      // Bounded retry (max 2 attempts per model for transient 5xx/network hiccups; never retry 429 or 400 on same model)
+      let abortModelFallback = false;
       for (let attempt = 1; attempt <= 2; attempt++) {
         try {
           const response = await ai.models.generateContent({
@@ -2648,37 +2646,14 @@ async function synthesizeVietnameseTtsSegment(
           const errMsg = err instanceof Error ? err.message : String(err);
           recordModelQuotaCooldown(modelName, errMsg);
 
-          // If rate-limited (429), immediately move to next model without retrying same model
-          if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
+          // Do NOT retry or fallback on 400 Bad Request or 401/403 Auth errors
+          if (/400|INVALID_ARGUMENT|401|403|PERMISSION_DENIED|UNAUTHENTICATED/i.test(errMsg)) {
+            abortModelFallback = true;
             break;
           }
 
-          // If 400 Invalid Argument on speechMetadata, try once without speechMetadata
-          if (errMsg.includes('400') || errMsg.includes('INVALID_ARGUMENT')) {
-            try {
-              const fallbackResponse = await ai.models.generateContent({
-                model: modelName,
-                contents: text,
-                config: {
-                  responseModalities: ['AUDIO'],
-                  speechConfig: {
-                    voiceConfig: {
-                      prebuiltVoiceConfig: {
-                        voiceName,
-                      },
-                    },
-                  },
-                },
-              });
-              inlineData = fallbackResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData;
-              if (inlineData?.data) {
-                selectedModelName = modelName;
-              }
-            } catch (fallbackErr) {
-              lastError = fallbackErr;
-              const fbMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
-              recordModelQuotaCooldown(modelName, fbMsg);
-            }
+          // If rate-limited (429), immediately move to fallback model without retrying same model
+          if (errMsg.includes('429') || errMsg.includes('RESOURCE_EXHAUSTED')) {
             break;
           }
 
@@ -2688,7 +2663,7 @@ async function synthesizeVietnameseTtsSegment(
           }
         }
       }
-      if (inlineData?.data) break;
+      if (inlineData?.data || abortModelFallback) break;
     }
   }
 
